@@ -1,1 +1,18 @@
-# TODO: Add build-context exclusions.
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.coverage
+coverage.xml
+app/test_app.py
+app/requirements-dev.txt
+terraform_eks
+deploy
+.github
+docs
+*.tfstate*
+.terraform
+README.md
