@@ -1,1 +1,44 @@
-# TODO: Define the production promotion workflow.
+name: Promote to prod
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the staging tag
+        id: tag
+        run: |
+          TAG=$(grep -E '^\s*newTag:' deploy/staging/kustomization.yaml | head -1 | awk '{print $2}' | tr -d '"')
+          if ! echo "$TAG" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "Tag invalide : $TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Write the tag in deploy/prod
+        run: |
+          sed -i -E "s|^(\s*newTag:\s*).*|\1${{ steps.tag.outputs.tag }}|" deploy/prod/kustomization.yaml
+          git diff --exit-code deploy/prod/kustomization.yaml && echo "Prod utilise déjà ce tag" && exit 1 || true
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="promote/${{ steps.tag.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add deploy/prod/kustomization.yaml
+          git commit -m "chore: promote ${{ steps.tag.outputs.tag }} to prod"
+          git push origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "Promote ${{ steps.tag.outputs.tag }} to prod" \
+            --body "Tag testé en staging, copié dans deploy/prod. À relire avant fusion."
