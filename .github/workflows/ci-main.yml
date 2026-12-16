@@ -1,1 +1,86 @@
-# TODO: Define the main-branch CI workflow.
+name: CI main
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "deploy/**"
+
+permissions:
+  contents: write
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: flask-demo
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          build-args: APP_VERSION=${{ github.sha }}
+          provenance: mode=max
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Digest
+        run: |
+          IMAGE_REF="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}@${{ steps.build.outputs.digest }}"
+          echo "IMAGE_REF=$IMAGE_REF" >> "$GITHUB_ENV"
+          echo "Digest : ${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Scan Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE_REF }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.IMAGE_REF }}
+          format: cyclonedx-json
+          artifact-name: sbom.cdx.json
+
+      - name: Provenance
+        run: docker buildx imagetools inspect "$IMAGE_REF" --format '{{ json .Provenance }}' > provenance.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: provenance
+          path: provenance.json
+
+      - name: Mise à jour du tag staging
+        run: |
+          yq -i '.images[0].newTag = "${{ github.sha }}"' deploy/staging/kustomization.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "Rien à committer"
+          else
+            git add deploy/staging/kustomization.yaml
+            git commit -m "chore(staging): flask-demo -> ${{ github.sha }}"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
