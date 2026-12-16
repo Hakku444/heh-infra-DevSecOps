@@ -17,3 +17,9 @@ def healthz():
 @app.get("/about")
 def about():
     return jsonify(project="DevSecOps EKS", version=os.getenv("APP_VERSION", "dev"))
+
+import subprocess
+
+
+def lancer(commande):
+    return subprocess.run(commande, shell=True)
