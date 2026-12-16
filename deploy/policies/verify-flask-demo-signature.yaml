@@ -1,0 +1,49 @@
+# Contrôleur d'admission Kyverno : refuse tout pod de flask-staging / flask-prod
+# dont l'image flask-demo n'est pas signée avec la clé cosign du pipeline.
+# Appliquée une fois : kubectl apply -f deploy/policies/
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-flask-demo-signature
+spec:
+  failurePolicy: Fail            # Kyverno indisponible => pod refusé (on préfère bloquer)
+  validationActions: [Deny]      # refuser, pas seulement signaler
+  webhookConfiguration:
+    timeoutSeconds: 15
+  evaluation:
+    background:
+      enabled: false
+  validationConfigurations:
+    required: true
+    mutateDigest: true           # le pod est épinglé sur le digest vérifié
+    verifyDigest: true
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [flask-staging, flask-prod]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "339712932510.dkr.ecr.us-east-1.amazonaws.com/flask-demo*"
+  credentials:
+    providers: [amazon]          # lecture d'ECR avec le rôle des nœuds
+  attestors:
+    - name: pipeline
+      cosign:
+        key:
+          data: |
+            -----BEGIN PUBLIC KEY-----
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMq0kj80aEIqdnTSeLKE7wgIcPaA9
+            +8NfX7vKmVUJONkP/sDlq3AT5wDa2m4UJ5rBLrdZgnoLkG3U1NoWFvOHiA==
+            -----END PUBLIC KEY-----
+  validations:
+    - expression: >-
+        images.containers.map(image,
+          verifyImageSignatures(image, [attestors.pipeline])
+        ).all(e, e > 0)
+      message: "Image refusée : signature cosign absente ou invalide"
