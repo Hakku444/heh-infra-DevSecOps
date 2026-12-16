@@ -71,6 +71,17 @@ jobs:
           name: provenance
           path: provenance.json
 
+      - name: Installer cosign
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: "v2.6.6"
+
+      - name: Signer l'image par son digest
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: cosign sign --yes --key env://COSIGN_PRIVATE_KEY "$IMAGE_REF"
+
       - name: Mise à jour du tag staging
         run: |
           yq -i '.images[0].newTag = "${{ github.sha }}"' deploy/staging/kustomization.yaml
