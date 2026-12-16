@@ -1,1 +1,11 @@
-# TODO: Define the production Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: flask-demo
+spec:
+  type: ClusterIP
+  selector:
+    app: flask-demo
+  ports:
+    - port: 80
+      targetPort: 8080

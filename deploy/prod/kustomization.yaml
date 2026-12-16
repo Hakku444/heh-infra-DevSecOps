@@ -1,1 +1,11 @@
-# TODO: Define the production Kustomize resources.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flask-prod
+resources:
+  - deployment.yaml
+  - service.yaml
+images:
+  - name: flask-demo
+    newName: 339712932510.dkr.ecr.us-east-1.amazonaws.com/flask-demo
+    newTag: initial
+
